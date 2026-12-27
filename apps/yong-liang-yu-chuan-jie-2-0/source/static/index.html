@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>用量與串接2.0</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.35 system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;background:#f4f4f5;color:#18181b}
+.wrap{max-width:480px;margin:0 auto;padding:8px}
+h1{font-size:16px;margin:2px 0 8px}.tabs{display:flex;gap:4px;margin-bottom:8px}
+.tabs button{flex:1;padding:6px 0;border:1px solid #d4d4d8;background:#fff;border-radius:8px;cursor:pointer}
+.tabs button.on{background:#18181b;color:#fff}
+.row{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e4e4e7;border-radius:8px;padding:6px 8px;margin-bottom:4px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;cursor:pointer;border:0;padding:0}
+.green{background:#22c55e}.red{background:#ef4444}.grey{background:#a1a1aa}.blue{background:#3b82f6}
+.name{font-weight:600;white-space:nowrap}.note{color:#52525b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.icon{border:0;background:none;cursor:pointer;padding:2px;font-size:14px}
+.card{background:#fff;border:1px solid #e4e4e7;border-radius:8px;padding:8px;margin-bottom:6px}
+input,select,textarea{width:100%;padding:6px;border:1px solid #d4d4d8;border-radius:6px;margin:2px 0 6px;font:inherit}
+.btn{padding:6px 12px;border:0;border-radius:8px;background:#18181b;color:#fff;cursor:pointer}
+.small{color:#52525b;font-size:12px}.badge{color:#b91c1c;font-size:12px;white-space:nowrap}
+</style></head><body><div class="wrap">
+<div id="login" class="card"><h1>用量與串接2.0</h1>
+<input id="pw" type="password" placeholder="登入密碼" autocomplete="current-password">
+<button class="btn" onclick="login()">登入</button><div id="err" class="small"></div></div>
+<div id="app" hidden><h1>用量與串接2.0</h1><div class="tabs" id="tabs"></div><div id="view"></div></div>
+</div><script>
+let token=sessionStorage.getItem('token')||'',state=null,tab='總覽';
+const TABS=['總覽','應用','監聽','其他','紀錄','複製'],CAT={'應用':'app','監聽':'monitor','其他':'other'};
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:b?JSON.stringify(b):undefined});const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
+async function login(){try{token=(await api('/api/login','POST',{password:$('pw').value})).token;sessionStorage.setItem('token',token);start()}catch(e){$('err').textContent=e.message}}
+async function start(){try{state=await api('/api/state')}catch(e){return}$('login').hidden=true;$('app').hidden=false;render()}
+async function save(){await api('/api/state','POST',state);render()}
+function render(){$('tabs').innerHTML=TABS.map(t=>`<button class="${t===tab?'on':''}" onclick="tab='${t}';render()">${t}</button>`).join('');
+ if(tab==='總覽')return overview();if(tab==='紀錄')return records();if(tab==='複製')return copyTab();list(CAT[tab])}
+function overview(){const m=state.meta,c=k=>state.items.filter(i=>i.category===k).length;
+ const bad=state.items.filter(i=>i.status==='red'),pend=state.items.filter(i=>i.pendingDelete);
+ $('view').innerHTML=`<div class="card">最後同步：${esc(m.lastSync||'—')}${pend.length?`　<span class="badge">待刪 ${pend.length} 筆</span>`:''}<br>
+ 用量：${m.usagePercent??'—'}%　重置：${esc(m.usageReset||'—')}　額外符元：${esc(m.extraTokens||'—')}
+ <div class="small">應用 ${c('app')}・監聽 ${c('monitor')}・其他 ${c('other')}</div>
+ <button class="btn" onclick="editUsage()">改用量</button></div>
+ ${bad.length?'<div class="card"><b>異常</b>'+bad.map(i=>`<div>${esc(i.name)}<span class="note"> ${esc(i.note)}</span></div>`).join('')+'</div>':''}
+ <div class="card"><b>最近紀錄</b>${state.records.slice(-5).reverse().map(r=>`<div>${esc(r.date)} ${esc(r.title)}</div>`).join('')||'<div class="small">無</div>'}</div>`}
+function editUsage(){const m=state.meta;m.usagePercent=prompt('用量 %',m.usagePercent??'');m.usageReset=prompt('重置時間',m.usageReset);m.extraTokens=prompt('額外符元（例：10億）',m.extraTokens);save()}
+function list(cat){const rows=state.items.filter(i=>i.category===cat).map(i=>`<div class="row">
+ <button class="dot ${esc(i.status||'grey')}" title="切換狀態" onclick="cycle('${i.id}')"></button>
+ <span class="name">${esc(i.name)}</span><span class="note">${esc(i.note)}</span>
+ ${i.pendingDelete?'<span class="badge">待刪除同步</span>':''}
+ ${cat==='app'?`<button class="icon" title="複製複製包" onclick="copyPkg('${i.id}')">⧉</button>`:''}
+ <button class="icon" title="編輯" onclick="editItem('${i.id}')">✎</button>
+ <button class="icon" title="刪除" onclick="delItem('${i.id}')">🗑</button></div>`).join('');
+ $('view').innerHTML=rows+`<div class="card"><b>新增</b><input id="n" placeholder="名稱"><input id="nt" placeholder="一行備註">
+ <select id="st"><option value="green">綠・正常</option><option value="red">紅・異常</option><option value="grey">灰・未上線</option><option value="blue">藍・待命</option></select>
+ <button class="btn" onclick="addItem('${cat}')">新增</button></div>`}
+function addItem(cat){if(!$('n').value.trim())return;state.items.push({id:Date.now()+'',category:cat,name:$('n').value.trim(),note:$('nt').value.trim(),status:$('st').value});save()}
+function cycle(id){const i=state.items.find(x=>x.id===id),o=['green','red','grey','blue'];i.status=o[(o.indexOf(i.status)+1)%4];save()}
+function editItem(id){const i=state.items.find(x=>x.id===id);i.name=prompt('名稱',i.name)??i.name;i.note=prompt('備註',i.note)??i.note;save()}
+function delItem(id){const i=state.items.find(x=>x.id===id);
+ if(i.category==='app'&&i.slug){if(!confirm('同時刪除外面真正的應用？刪了不能復原'))return;i.pendingDelete=true;i.status='red';save();return}
+ if(confirm('刪除這一列？')){state.items=state.items.filter(x=>x.id!==id);save()}}
+function copyPkg(id){const i=state.items.find(x=>x.id===id);
+ const txt=i.rebuild||`請照以下規格重建應用「${i.name}」：用途：${i.note}。框架 UI：480px 窄欄置中、極緊湊、一行一列、無多餘留白與裝飾字。功能分頁、按鈕、資料儲存、內建「複製」分頁（重建指令＋JSON 匯出/匯入，不含任何密碼/Token/金鑰，複製不自動同步）與重新登入清單都要齊全；完成後自我驗證匯出/匯入可用再回報。`;
+ navigator.clipboard.writeText(txt).then(()=>alert('已複製，貼給另一支 Muse 即可'))}
+function records(){$('view').innerHTML=state.records.slice().reverse().map(r=>`<div class="row"><span>${esc(r.date)}</span><span class="name">${esc(r.title)}</span><span class="note">${esc(r.detail)}</span>
+ <button class="icon" onclick="delRec('${r.id}')">🗑</button></div>`).join('')+
+ `<div class="card"><b>新增紀錄</b><input id="rd" type="date"><input id="rt" placeholder="標題"><input id="rde" placeholder="詳情">
+ <button class="btn" onclick="addRec()">新增</button></div>`}
+function addRec(){state.records.push({id:Date.now()+'',date:$('rd').value,title:$('rt').value,detail:$('rde').value});save()}
+function delRec(id){state.records=state.records.filter(r=>r.id!==id);save()}
+function copyTab(){$('view').innerHTML=`<div class="card">複製不自動同步；匯出資料不含任何密碼、Token、金鑰或登入狀態。</div>
+ <div class="card"><button class="btn" onclick="exp()">複製 JSON 匯出</button>
+ <button class="btn" onclick="dl()">下載 JSON</button></div>
+ <div class="card"><b>匯入</b><textarea id="imp" rows="6" placeholder="貼上 JSON"></textarea>
+ <button class="btn" onclick="imp()">匯入（覆寫現有資料）</button></div>`}
+function exp(){navigator.clipboard.writeText(JSON.stringify(state,null,2)).then(()=>alert('已複製 JSON'))}
+function dl(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='usage-links-2-data.json';a.click()}
+async function imp(){if(!confirm('匯入會覆寫現有資料，確定？'))return;try{state=JSON.parse($('imp').value);await save();alert(`匯入完成：項目 ${state.items.length} 筆、紀錄 ${state.records.length} 筆`)}catch(e){alert('匯入失敗：'+e.message)}}
+if(token)start();
+</script></body></html>
